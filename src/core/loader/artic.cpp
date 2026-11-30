@@ -62,10 +62,6 @@ Apploader_Artic::Apploader_Artic(Core::System& system_, const std::string& serve
     });
     is_initial_setup = init_mode != ArticInitMode::NONE;
     artic_init_mode = init_mode;
-    if (!is_initial_setup) {
-        const auto directory = FileUtil::GetUserPath(FileUtil::UserPath::LogDir);
-        owns_trace = ArticProbe::Start(directory, Settings::values.artic_trace.GetValue());
-    }
 }
 
 Apploader_Artic::~Apploader_Artic() {
@@ -396,6 +392,10 @@ void Apploader_Artic::EnsureClientConnected() {
 }
 
 ResultStatus Apploader_Artic::Load(std::shared_ptr<Kernel::Process>& process) {
+    if (!is_initial_setup && !owns_trace) {
+        const auto directory = FileUtil::GetUserPath(FileUtil::UserPath::LogDir);
+        owns_trace = ArticProbe::Start(directory, Settings::values.artic_trace.GetValue());
+    }
     u64_le ncch_program_id;
 
     if (is_loaded)
