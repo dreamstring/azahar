@@ -26,6 +26,12 @@
       <string>API Settings</string>
      </property>
      <layout class="QVBoxLayout" name="verticalLayout_3">
+      <item>
+       <widget class="QCheckBox" name="artic_trace">
+        <property name="text"><string>Record detailed Artic reads</string></property>
+        <property name="toolTip"><string>Write a CSV to the log directory on the next Artic launch.</string></property>
+       </widget>
+      </item>
       <item><widget class="QCheckBox" name="artic_reshade"><property name="text"><string>启用 ReShade（Vulkan）</string></property><property name="toolTip"><string>勾选后在下次启动 Vulkan 游戏时加载 ReShade，并随屏幕布局切换预设。请先停止游戏再更改此项。</string></property></widget></item>
       <item>
        <widget class="QWidget" name="graphics_api_group" native="true">

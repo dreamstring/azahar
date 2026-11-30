@@ -1413,6 +1413,14 @@ Would you like to ignore the error and continue?</source>
 <context>
     <name>ConfigureGraphics</name>
     <message>
+        <source>Record detailed Artic reads</source>
+        <translation>记录 Artic 读取详情</translation>
+    </message>
+    <message>
+        <source>Write a CSV to the log directory on the next Artic launch.</source>
+        <translation>下次启动 Artic 游戏时，将逐笔记录写入日志目录的 CSV 文件。</translation>
+    </message>
+    <message>
         <location filename="../../src/citra_qt/configuration/configure_graphics.ui" line="20"/>
         <source>Graphics</source>
         <translation>图形</translation>

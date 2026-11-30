@@ -12,6 +12,56 @@ This fork maintains two features on a single branch.
   客户端在游戏运行中缓存已读数据，并根据连续读取行为预读。3DS 继续运行原有 Artic Base。收益随游戏和连接状况变化。<br>
   The client retains data it has already read and prefetches when it detects sequential reads. The stock Artic Base server runs on the 3DS. Benefits vary with the game and connection.
 
+## Artic 读取流程 / Artic read paths
+
+原版走按需读取，先查基础缓存，未命中才请求 3DS。<br>
+Stock Azahar serves demand reads from its existing cache or fetches missing bytes from the 3DS.
+
+```mermaid
+flowchart LR
+    A["游戏读文件 / Game read"] --> B{"基础缓存命中？ / Base cache hit?"}
+    B -->|Yes| E["返回游戏 / Return to game"]
+    B -->|No| C["向 3DS 请求所需数据 / Request bytes from 3DS"]
+    C --> D["按缓存规则保存 / Cache eligible data"] --> E
+```
+
+优化版按**文件偏移**识别连续流，后台维护可伸缩的预读窗口，并保留已使用的数据以供回访。<br>
+The fork detects sequential reads by file offset, fills an adaptive read-ahead window, and retains consumed data for revisit hits.
+
+```mermaid
+flowchart LR
+    A["游戏读文件 / Game read"] --> B{"数据已备好？ / Ready in cache?"}
+    B -->|Yes| E["返回游戏 / Return to game"]
+    B -->|No| C{"同段预读可复用？ / Matching prefetch?"}
+    C -->|Yes| J["限时等候该请求 / Bounded join"]
+    J -->|Ready| E
+    J -->|Timeout| D["按需读取缺失数据 / Fetch missing data"]
+    C -->|No| D
+    D --> E
+    E --> F{"连续偏移与窗口反馈 / Sequential offsets and feedback"}
+    F -->|Confirmed| G["后台预读 / Background read-ahead"]
+    G --> B
+```
+
+### 实测收益 / Measured benefits
+
+| 场景 / Scenario | 读取结果 / Read result |
+| --- | --- |
+| PQ2 · 玩家实玩整局 / PQ2 · full play session | 新版实测累计读等待 **167.21 秒**，按历史原版匹配样本估算关闭新版缓存后为 **193.42 秒**，约少等 **26.21 秒**。 / **167.21 s** measured with the fork versus an estimated **193.42 s** without the new cache, a **26.21 s** difference. |
+| PQ2 · 片头暂停约 30 秒 / PQ2 · intro with a 30 s pause | 预读的 **6.46 MiB** 全部用上。对齐续播区间，累计视频读取等待从直放的 **84.39 秒**降至 **10.22 秒**。 / All **6.46 MiB** filled during the pause were used. Read wait for the matched playback interval fell from **84.39 s** to **10.22 s**. |
+| 大逆转裁判 2 · 庭审对白 38 次推进 / The Great Ace Attorney 2 · 38 dialogue advances | 新版 **190 次**及时命中，累计读等待 **3.98 秒**，原版两轮为 **19.47–20.06 秒**。 / The fork had **190** ready hits and **3.98 s** of read wait versus **19.47–20.06 s** across two stock runs. |
+
+累计读等待是读取调用的耗时之和。PQ2 整局估算只替换了 **477 笔**能匹配历史原版的缓存命中或复用，其余沿用实测值。<br>
+Read wait is cumulative I/O time. The full-session estimate substitutes historical stock timings for **477** matched cache-served reads and keeps the measured timings for the rest.
+
+桌面版在 **模拟 → 设置 → 图形 → 高级 → API 设置**提供默认开启的 **记录 Artic 读取详情**。更改后从下次启动 Artic 游戏起生效，CSV 在日志目录。<br>
+The desktop checkbox **Record detailed Artic reads** is on by default under **Emulation → Configure → Graphics → Advanced → API Settings**. Changes apply on the next Artic launch. CSVs appear in the log directory.
+
+## Windows 云构建 / Windows cloud builds
+
+在 **Actions → citra-build → Run workflow** 手动触发只构建 Windows，完成后从 **Artifacts** 下载。<br>
+A manual run of **Actions → citra-build → Run workflow** builds Windows packages only. Download them from the run's **Artifacts**.
+
 ## 全屏布局 / Fullscreen layouts
 
 以下截图均来自《女神异闻录 Q2》的 Theater 选片界面。<br>

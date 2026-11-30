@@ -20,6 +20,9 @@ ConfigureGraphics::ConfigureGraphics(QString gl_renderer, std::span<const QStrin
                                      bool is_powered_on, QWidget* parent)
     : QWidget(parent), ui(std::make_unique<Ui::ConfigureGraphics>()) {
     ui->setupUi(this);
+    ui->artic_trace->setVisible(Settings::IsConfiguringGlobal());
+    ui->artic_trace->setChecked(Settings::values.artic_trace.GetValue());
+    ui->artic_trace->setEnabled(!is_powered_on);
 
 #ifdef _WIN32
     ui->artic_reshade->setVisible(Settings::IsConfiguringGlobal());
@@ -173,6 +176,10 @@ void ConfigureGraphics::SetConfiguration() {
 }
 
 void ConfigureGraphics::ApplyConfiguration() {
+    if (Settings::IsConfiguringGlobal() && ui->artic_trace->isEnabled()) {
+        Settings::values.artic_trace = ui->artic_trace->isChecked();
+    }
+
 #ifdef _WIN32
     if (Settings::IsConfiguringGlobal() && ui->artic_reshade->isEnabled())
         ArticReShade::SetEnabled(ui->artic_reshade->isChecked());

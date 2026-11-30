@@ -34,6 +34,7 @@
 #include "core/hle/service/hid/hid_user.h"
 #include "core/hw/unique_data.h"
 #include "core/loader/artic.h"
+#include "core/file_sys/artic_probe.h"
 #include "core/loader/smdh.h"
 #include "core/memory.h"
 #include "core/system_titles.h"
@@ -61,6 +62,10 @@ Apploader_Artic::Apploader_Artic(Core::System& system_, const std::string& serve
     });
     is_initial_setup = init_mode != ArticInitMode::NONE;
     artic_init_mode = init_mode;
+    if (!is_initial_setup) {
+        const auto directory = FileUtil::GetUserPath(FileUtil::UserPath::LogDir);
+        owns_trace = ArticProbe::Start(directory, Settings::values.artic_trace.GetValue());
+    }
 }
 
 Apploader_Artic::~Apploader_Artic() {
@@ -78,6 +83,9 @@ Apploader_Artic::~Apploader_Artic() {
         update_romfs_reader.reset();
     }
     client->Stop();
+    if (owns_trace) {
+        ArticProbe::Stop();
+    }
 }
 
 FileType Apploader_Artic::IdentifyType(FileUtil::IOFileBase* file) {

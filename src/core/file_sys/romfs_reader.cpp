@@ -175,7 +175,7 @@ ArticRomFSReader::ArticRomFSReader(std::shared_ptr<Network::ArticBase::Client>& 
     ArticProbe::Record(is_update_romfs ? "update" : "base", romfs_handle, 0, data_size);
     if (ArticProbe::prefetch)
         LoadWarmRanges(title_id, is_update_romfs);
-    if (is_update_romfs && ArticProbe::enabled) {
+    if (is_update_romfs && ArticProbe::Enabled()) {
         if (const char* path = std::getenv("AZAHAR_ARTIC_METADATA")) {
             RomFSHeader header{};
             auto res = cache.ReadFromArtic(romfs_handle, reinterpret_cast<u8*>(&header), sizeof(header), 0);
@@ -256,7 +256,7 @@ void ArticRomFSReader::FillWindow() {
         const auto started = ArticProbe::Clock::now();
         auto reply = cache.ReadFromArtic(romfs_handle, block.data(), count, offset);
         lock.lock();
-        if (ArticProbe::enabled && !reply.Failed())
+        if (ArticProbe::Enabled() && !reply.Failed())
             ArticProbe::Record("prefetch", romfs_handle, offset, reply.Unwrap(),
                                ArticProbe::Elapsed(started));
         if (generation != epoch) {
@@ -300,7 +300,7 @@ void ArticRomFSReader::RetainRead(ReadRange range, const u8* buffer) {
 }
 
 std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u8* buffer) {
-    const auto start = ArticProbe::enabled ? ArticProbe::Clock::now() : ArticProbe::Clock::time_point{};
+    const auto start = ArticProbe::Enabled() ? ArticProbe::Clock::now() : ArticProbe::Clock::time_point{};
     if (offset >= data_size || !length)
         return 0;
     length = std::min(length, data_size - offset);
@@ -437,7 +437,7 @@ std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u
         stream_cv.notify_all();
     }
     stream_cv.notify_all();
-    if (ArticProbe::enabled)
+    if (ArticProbe::Enabled())
         ArticProbe::Record(usable_revisit ? "retained_hit" : hit ? (joined ? "joined" : "hit") : "fallback", romfs_handle, offset, received, ArticProbe::Elapsed(start));
     return received;
 }

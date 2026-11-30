@@ -119,6 +119,7 @@ private:
 
     ExHeader_Header program_exheader{};
     bool program_exheader_loaded = false;
+    bool owns_trace = false;
     bool is_initial_setup = false;
     ArticInitMode artic_init_mode = ArticInitMode::NONE;
 

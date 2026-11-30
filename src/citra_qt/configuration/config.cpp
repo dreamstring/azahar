@@ -354,6 +354,7 @@ void QtConfig::ReadCameraValues() {
 void QtConfig::ReadControlValues() {
     qt_config->beginGroup(QStringLiteral("Controls"));
 
+    ReadBasicSetting(Settings::values.artic_trace);
     ReadBasicSetting(Settings::values.use_artic_base_controller);
 
     UISettings::values.controller_hotkey_maptype = static_cast<Settings::InputMappingType>(
@@ -1020,6 +1021,7 @@ void QtConfig::SaveCameraValues() {
 void QtConfig::SaveControlValues() {
     qt_config->beginGroup(QStringLiteral("Controls"));
 
+    WriteBasicSetting(Settings::values.artic_trace);
     WriteBasicSetting(Settings::values.use_artic_base_controller);
     WriteSetting(Settings::QKeys::controller_hotkey_maptype,
                  static_cast<int>(UISettings::values.controller_hotkey_maptype.GetValue()),
