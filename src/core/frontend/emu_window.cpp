@@ -260,6 +260,9 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
                                                    Settings::values.upright_screen.GetValue());
             break;
 #endif
+        case Settings::LayoutOption::CenteredStack:
+            layout = Layout::CenteredStackLayout(width, height);
+            break;
         case Settings::LayoutOption::Default:
         default:
             layout =

@@ -121,6 +121,7 @@
                  <string>Custom Layout</string>
                 </property>
                </item>
+                <item><property name="text"><string>上下双屏</string></property></item>
               </widget>
              </item>
             </layout>

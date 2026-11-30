@@ -150,6 +150,7 @@
         </widget>
        </item>
        <item>
+        <widget class="QCheckBox" name="stackCheck"><property name="text"><string>上下双屏</string></property></widget></item><item>
         <widget class="QCheckBox" name="customCheck">
          <property name="text">
           <string>Custom</string>

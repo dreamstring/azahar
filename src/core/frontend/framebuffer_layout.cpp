@@ -90,6 +90,21 @@ static Common::Rectangle<T> MaxRectangle(Common::Rectangle<T> bounding_window,
                                  static_cast<T>(inner_window.GetHeight() * scale));
 }
 
+FramebufferLayout CenteredStackLayout(u32 width, u32 height) {
+    const bool width_limited = u64{width} * 1160 < u64{height} * 1760;
+    const s64 numerator = width_limited ? width : height;
+    const s64 denominator = width_limited ? 1760 : 1160;
+    auto edge = [&](u32 size, int offset) {
+        return static_cast<u32>((size * denominator + 2 * offset * numerator + denominator) /
+                                (2 * denominator));
+    };
+    auto point = [&](int x, int y) {
+        return Common::Rectangle<u32>{edge(width, -x), edge(height, y), edge(width, x),
+                                      edge(height, y + 480)};
+    };
+    return {width, height, true, true, point(400, -456), point(320, 72)};
+}
+
 FramebufferLayout DefaultFrameLayout(u32 width, u32 height, bool swapped, bool upright) {
     return LargeFrameLayout(width, height, swapped, upright, 1.0f,
                             Settings::SmallScreenPosition::BelowLarge);
@@ -554,6 +569,8 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
             layout = HybridScreenLayout(width, height, Settings::values.swap_screen.GetValue(),
                                         Settings::values.upright_screen.GetValue());
             break;
+        case Settings::LayoutOption::CenteredStack:
+            return CenteredStackLayout(750 * res_scale, 680 * res_scale);
         case Settings::LayoutOption::Default:
         default:
             width = Core::kScreenTopWidth * res_scale;

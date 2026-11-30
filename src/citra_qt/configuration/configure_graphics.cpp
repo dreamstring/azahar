@@ -2,6 +2,10 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#ifdef _WIN32
+#include "citra_qt/artic_reshade.h"
+#include <QScopeGuard>
+#endif
 #include <QColorDialog>
 #include <QStandardItemModel>
 #include "citra_qt/configuration/configuration_shared.h"
@@ -17,6 +21,13 @@ ConfigureGraphics::ConfigureGraphics(QString gl_renderer, std::span<const QStrin
     : QWidget(parent), ui(std::make_unique<Ui::ConfigureGraphics>()) {
     ui->setupUi(this);
 
+#ifdef _WIN32
+    ui->artic_reshade->setVisible(Settings::IsConfiguringGlobal());
+    ui->artic_reshade->setChecked(ArticReShade::Enabled());
+    ui->artic_reshade->setEnabled(!is_powered_on);
+#else
+    ui->artic_reshade->hide();
+#endif
     SetupPerGameUI();
 
     ui->graphics_api_combo->setEnabled(!is_powered_on);
@@ -162,6 +173,10 @@ void ConfigureGraphics::SetConfiguration() {
 }
 
 void ConfigureGraphics::ApplyConfiguration() {
+#ifdef _WIN32
+    if (Settings::IsConfiguringGlobal() && ui->artic_reshade->isEnabled())
+        ArticReShade::SetEnabled(ui->artic_reshade->isChecked());
+#endif
     ConfigurationShared::ApplyPerGameSetting(&Settings::values.graphics_api,
                                              ui->graphics_api_combo);
     ConfigurationShared::ApplyPerGameSetting(&Settings::values.physical_device,

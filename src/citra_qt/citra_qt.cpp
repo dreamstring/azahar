@@ -2,6 +2,10 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#ifdef _WIN32
+#include "citra_qt/artic_reshade.h"
+#include <QScopeGuard>
+#endif
 #include <clocale>
 #include <format>
 #include <iostream>
@@ -710,6 +714,7 @@ void GMainWindow::InitializeWidgets() {
 
     QActionGroup* actionGroup_ScreenLayouts = new QActionGroup(this);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Default);
+    actionGroup_ScreenLayouts->addAction(ui->action_CenteredStack);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Single_Screen);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Large_Screen);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Side_by_Side);
@@ -902,6 +907,11 @@ void GMainWindow::InitializeHotkeys() {
         hotkey_registry.SetAction(main_window, action_name, action);
     };
 
+    link_action_shortcut(ui->action_Screen_Layout_Default, QStringLiteral("屏幕布局：默认"));
+    link_action_shortcut(ui->action_CenteredStack, QStringLiteral("屏幕布局：上下双屏"));
+    link_action_shortcut(ui->action_Screen_Layout_Single_Screen, QStringLiteral("屏幕布局：单屏"));
+    link_action_shortcut(ui->action_Screen_Layout_Large_Screen, QStringLiteral("屏幕布局：大屏"));
+    link_action_shortcut(ui->action_Screen_Layout_Side_by_Side, QStringLiteral("屏幕布局：并排屏幕"));
     link_action_shortcut(ui->action_Load_File, QStringLiteral("Load File"));
     link_action_shortcut(ui->action_Load_Amiibo, QStringLiteral("Load Amiibo"));
     link_action_shortcut(ui->action_Remove_Amiibo, QStringLiteral("Remove Amiibo"));
@@ -1277,6 +1287,7 @@ void GMainWindow::ConnectMenuEvents() {
 
     connect_menu(ui->action_Fullscreen, &GMainWindow::ToggleFullscreen);
     connect_menu(ui->action_Screen_Layout_Default, &GMainWindow::ChangeScreenLayout);
+    connect_menu(ui->action_CenteredStack, &GMainWindow::ChangeScreenLayout);
     connect_menu(ui->action_Screen_Layout_Single_Screen, &GMainWindow::ChangeScreenLayout);
     connect_menu(ui->action_Screen_Layout_Large_Screen, &GMainWindow::ChangeScreenLayout);
     connect_menu(ui->action_Screen_Layout_Hybrid_Screen, &GMainWindow::ChangeScreenLayout);
@@ -1652,12 +1663,33 @@ void GMainWindow::BootGame(const QString& filename) {
     game_list->SaveInterfaceLayout();
     config->Save();
 
+#ifdef _WIN32
+    const bool use_reshade = Settings::GetWorkingGraphicsAPI()==Settings::GraphicsAPI::Vulkan && ArticReShade::Enabled();
+    const auto old_layers=qgetenv("VK_INSTANCE_LAYERS"), old_paths=qgetenv("VK_ADD_LAYER_PATH");
+    const auto restore_env=qScopeGuard([&] {
+        if (!use_reshade) return;
+        if(old_layers.isNull()) qunsetenv("VK_INSTANCE_LAYERS"); else qputenv("VK_INSTANCE_LAYERS",old_layers);
+        if(old_paths.isNull()) qunsetenv("VK_ADD_LAYER_PATH"); else qputenv("VK_ADD_LAYER_PATH",old_paths);
+    });
+    if(use_reshade) {
+        if(!ArticReShade::Prepare()) {
+            QMessageBox::warning(this,tr("ReShade"),tr("ReShade DLL, preset or Vulkan manifest unavailable."));
+            return;
+        }
+        const auto manifest=QDir::toNativeSeparators(QString::fromStdString(FileUtil::GetUserPath(FileUtil::UserPath::ConfigDir))+QStringLiteral("/artic-vulkan")).toLocal8Bit();
+        qputenv("VK_ADD_LAYER_PATH",QByteArray(manifest+(old_paths.isEmpty()?QByteArray(): ";"+old_paths)));
+        qputenv("VK_INSTANCE_LAYERS",QByteArray("VK_LAYER_CITRA_portable_reshade"+(old_layers.isEmpty()?QByteArray(): ";"+old_layers)));
+    }
+#endif
     if (!LoadROM(filename)) {
         render_window->ReleaseRenderTarget();
         secondary_window->ReleaseRenderTarget();
         return;
     }
 
+#ifdef _WIN32
+    if(use_reshade) ArticReShade::Attach();
+#endif
     // Set everything up
     if (movie_record_on_start) {
         movie.StartRecording(movie_record_path.toStdString(), movie_record_author.toStdString());
@@ -2943,7 +2975,9 @@ void GMainWindow::UpdateSecondaryWindowVisibility() {
 
 void GMainWindow::ChangeScreenLayout() {
     Settings::LayoutOption new_layout = Settings::LayoutOption::Default;
-    if (ui->action_Screen_Layout_Default->isChecked()) {
+    if (ui->action_CenteredStack->isChecked()) {
+        new_layout = Settings::LayoutOption::CenteredStack;
+    } else if (ui->action_Screen_Layout_Default->isChecked()) {
         new_layout = Settings::LayoutOption::Default;
     } else if (ui->action_Screen_Layout_Single_Screen->isChecked()) {
         new_layout = Settings::LayoutOption::SingleScreen;
@@ -4651,6 +4685,10 @@ void GMainWindow::UpdateUISettings() {
 }
 
 void GMainWindow::SyncMenuUISettings() {
+#ifdef _WIN32
+    ArticReShade::LayoutChanged();
+#endif
+    ui->action_CenteredStack->setChecked(Settings::values.layout_option.GetValue() == Settings::LayoutOption::CenteredStack);
     ui->action_Screen_Layout_Default->setChecked(Settings::values.layout_option.GetValue() ==
                                                  Settings::LayoutOption::Default);
     ui->action_Screen_Layout_Single_Screen->setChecked(Settings::values.layout_option.GetValue() ==

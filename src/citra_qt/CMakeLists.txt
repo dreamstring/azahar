@@ -8,6 +8,7 @@ if (POLICY CMP0071)
 endif()
 
 add_library(citra_qt STATIC EXCLUDE_FROM_ALL
+    $<$<PLATFORM_ID:Windows>:artic_reshade.cpp>
     aboutdialog.cpp
     aboutdialog.h
     aboutdialog.ui

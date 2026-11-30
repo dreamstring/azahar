@@ -145,6 +145,7 @@
       <string>Screen Layout</string>
      </property>
      <addaction name="action_Screen_Layout_Default"/>
+     <addaction name="action_CenteredStack"/>
      <addaction name="action_Screen_Layout_Single_Screen"/>
      <addaction name="action_Screen_Layout_Large_Screen"/>
      <addaction name="action_Screen_Layout_Side_by_Side"/>
@@ -598,6 +599,7 @@
     <string>Opens the Azahar Log folder</string>
    </property>
   </action>
+  <action name="action_CenteredStack"><property name="checkable"><bool>true</bool></property><property name="text"><string>上下双屏</string></property></action>
   <action name="action_Screen_Layout_Default">
    <property name="checkable">
     <bool>true</bool>

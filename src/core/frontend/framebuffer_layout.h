@@ -75,6 +75,7 @@ FramebufferLayout reverseLayout(FramebufferLayout layout);
  * @param upright if true, the screens will be rotated 90 degrees anti-clockwise
  * @return Newly created FramebufferLayout object with default screen regions initialized
  */
+FramebufferLayout CenteredStackLayout(u32 width, u32 height);
 FramebufferLayout DefaultFrameLayout(u32 width, u32 height, bool is_swapped, bool upright);
 
 /**

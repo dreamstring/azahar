@@ -104,6 +104,11 @@ const std::vector<UISettings::Shortcut> QtConfig::default_hotkeys{ {
      {QStringLiteral("Toggle Texture Dumping"),   QStringLiteral("Main Window"), {QStringLiteral(""),       QStringLiteral(""), Qt::ApplicationShortcut}},
      {QStringLiteral("Toggle Turbo Mode"),        QStringLiteral("Main Window"), {QStringLiteral(""),      QStringLiteral(""), Qt::ApplicationShortcut}},
      {QStringLiteral("Turbo Mode (Hold)"),        QStringLiteral("Main Window"), {QStringLiteral(""),       QStringLiteral(""), Qt::ApplicationShortcut}},
+     {QStringLiteral("屏幕布局：上下双屏"), QStringLiteral("Main Window"), {QStringLiteral("Alt+2"), QStringLiteral(""), Qt::ApplicationShortcut}},
+     {QStringLiteral("屏幕布局：单屏"), QStringLiteral("Main Window"), {QStringLiteral("Alt+3"), QStringLiteral(""), Qt::ApplicationShortcut}},
+     {QStringLiteral("屏幕布局：大屏"), QStringLiteral("Main Window"), {QStringLiteral("Alt+4"), QStringLiteral(""), Qt::ApplicationShortcut}},
+     {QStringLiteral("屏幕布局：并排屏幕"), QStringLiteral("Main Window"), {QStringLiteral("Alt+5"), QStringLiteral(""), Qt::ApplicationShortcut}},
+     {QStringLiteral("屏幕布局：默认"), QStringLiteral("Main Window"), {QStringLiteral("Alt+1"), QStringLiteral(""), Qt::ApplicationShortcut}},
     } };
 // clang-format on
 
