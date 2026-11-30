@@ -38,7 +38,7 @@ Default dual screen and single screen retain the native game area with LCD scanl
 
 5. **Alt+5 · 并排双屏，黑色 3DS 外壳 / Side by side, black 3DS shell**
 
-   ![并排双屏，黑色 3DS 外壳 / Side by side, black 3DS shell](dist/windows/reshade/screenshots/pq2-theater-alt5.jpg)
+   ![并排双屏，黑色 3DS 外壳 / Side by side, black 3DS shell](dist/windows/reshade/screenshots/pq2-theater-alt5-fullscreen.jpg)
 
 Windows 构建包含基于 [ReShade 6.8.0](https://github.com/crosire/reshade/tree/18deaa52de0c425a78b329e9cb3c497281cd00ec) 的预编译运行库。<br>
 The Windows build includes a prebuilt runtime based on [ReShade 6.8.0](https://github.com/crosire/reshade/tree/18deaa52de0c425a78b329e9cb3c497281cd00ec). [源码补丁 / Source patch](dist/windows/reshade/ReShade-6.8.0.patch) · [许可证 / License](dist/windows/reshade/ReShade-LICENSE.md)
