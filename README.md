@@ -14,27 +14,11 @@ This fork maintains two features on a single branch.
 
 ## Artic 读取流程 / Artic read paths
 
-```mermaid
-flowchart LR
-    subgraph stock["原版 / Stock"]
-        direction TB
-        S1["游戏请求 / Game read"] --> S2{"基础缓存命中？<br/>Base cache hit?"}
-        S2 -->|未命中 / Miss| S3["向 3DS 读取 / Fetch from 3DS"]
-        S2 -->|命中 / Hit| S4["返回游戏 / Return data"]
-        S3 --> S4
-    end
-    subgraph fork["优化版 / Fork"]
-        direction TB
-        F1["游戏请求 / Game read"] --> F2["检查缓存与在途预读<br/>Check cache and in-flight reads"]
-        F2 --> F3["返回可用数据，按需补缺<br/>Return ready bytes, fetch misses"]
-        F3 -.-> F4["连续读取时后台预读<br/>Prefetch confirmed sequential reads"]
-    end
-    classDef readAhead fill:#17463e,stroke:#4ec9ad,color:#ffffff
-    class F4 readAhead
-```
-
-优化版按偏移识别连续读取，限时复用同段在途请求，并保留已用数据供回访。<br>
-The fork detects sequential offsets, can briefly wait for a matching in-flight request, and retains consumed data for later reads.
+| 读取阶段 / Stage | 原版 / Stock Azahar | 优化版 / Artic fork |
+| :--- | :--- | :--- |
+| **游戏发起读取**<br/>Game requests data | 查基础缓存<br/>Check the base cache | 查基础缓存、预读窗口和回访缓存<br/>Check base, read-ahead, and revisit caches |
+| **数据还没到**<br/>Data is not ready | 向 3DS 按需读取<br/>Fetch from the 3DS | 同段已在传输时限时复用，缺失部分按需读取<br/>Briefly wait for a matching in-flight read, then fetch missing bytes |
+| **为后续读取准备**<br/>Prepare for later reads | 按规则保留已读数据<br/>Cache eligible demand reads | **识别连续偏移并在后台预读**，保留已用数据供回访<br/>**Prefetch sequential data in the background** and retain consumed bytes for revisits |
 
 ### 累计读等待对比 / Cumulative read wait
 
