@@ -3,6 +3,7 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #include "artic_cache.h"
+#include "core/file_sys/artic_probe.h"
 
 namespace FileSys {
 ResultVal<std::size_t> ArticCache::Read(s32 file_handle, std::size_t offset, std::size_t length,
@@ -107,6 +108,21 @@ bool ArticCache::CacheReady(std::size_t file_offset, std::size_t length) {
     }
 }
 
+bool ArticCache::HasPayload(std::size_t offset, std::size_t length) {
+    const auto segments = BreakupRead(offset, length);
+    if (segments.size() != 1 || segments.front().second <= cache_line_size)
+        return CacheReady(offset, length);
+    if (length < big_cache_skip) {
+        std::shared_lock lock(big_cache_mutex);
+        return big_cache.contains(std::make_pair(offset, length));
+    }
+    if (length < very_big_cache_skip) {
+        std::shared_lock lock(very_big_cache_mutex);
+        return very_big_cache.contains(std::make_pair(offset, length));
+    }
+    return false;
+}
+
 void ArticCache::Clear() {
     std::unique_lock l1(cache_mutex), l2(big_cache_mutex), l3(very_big_cache_mutex);
     cache.clear();
@@ -206,6 +222,7 @@ ResultVal<size_t> ArticCache::ReadFromArtic(s32 file_handle, u8* buffer, size_t 
             memcpy(buffer + read_amount, read_buff->first, actually_read);
         }
 
+        ArticProbe::Record("payload", file_handle, offset + read_amount, actually_read);
         read_amount += actually_read;
         if (actually_read != to_read)
             break;

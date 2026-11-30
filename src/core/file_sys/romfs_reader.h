@@ -3,6 +3,9 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #pragma once
+#include <condition_variable>
+#include <list>
+#include <thread>
 
 #include <array>
 #include <shared_mutex>
@@ -14,6 +17,7 @@
 #include "common/file_util.h"
 #include "common/static_lru_cache.h"
 #include "core/file_sys/artic_cache.h"
+#include "core/file_sys/artic_read_plan.h"
 #include "network/artic_base/artic_base_client.h"
 
 namespace Loader {
@@ -93,7 +97,7 @@ private:
 class ArticRomFSReader : public RomFSReader {
 public:
     ArticRomFSReader() = default;
-    ArticRomFSReader(std::shared_ptr<Network::ArticBase::Client>& cli, bool is_update_romfs);
+    ArticRomFSReader(std::shared_ptr<Network::ArticBase::Client>& cli, bool is_update_romfs, u64 title_id);
 
     ~ArticRomFSReader() override;
 
@@ -112,6 +116,16 @@ public:
     }
 
     void ClearCache() {
+        std::lock_guard lock(stream_mutex);
+        ++generation;
+        active = false;
+        plan.ResetStream();
+        begin = end = target_end = 0;
+        warm_ranges.clear();
+        retained_reads.clear();
+        retained_order.clear();
+        retained_bytes = 0;
+        stream_cv.notify_all();
         cache.Clear();
     }
 
@@ -124,6 +138,30 @@ private:
     Loader::ResultStatus load_status;
 
     ArticCache cache;
+    std::mutex stream_mutex;
+    std::condition_variable stream_cv;
+    std::thread worker;
+    static constexpr size_t window_size = 8 * 1024 * 1024;
+    std::vector<u8> window;
+    ArticReadPlan plan;
+    using ReadRange = ArticReadPlan::Range;
+    struct RetainedRead {
+        std::vector<u8> data;
+        std::list<ReadRange>::iterator position;
+    };
+    static constexpr size_t retention_budget = 64 * 1024 * 1024;
+    std::list<ReadRange> retained_order;
+    std::map<ReadRange, RetainedRead> retained_reads;
+    size_t retained_bytes = 0;
+    void RetainRead(ReadRange range, const u8* buffer);
+    std::map<size_t, std::vector<u8>> warm_ranges;
+    std::map<size_t, size_t> learned_stream_ends;
+    const u8* FindWarmRange(size_t offset, size_t length) const;
+    void LoadWarmRanges(u64 title, bool update);
+    size_t begin = 0, end = 0, target_end = 0;
+    size_t generation = 0;
+    bool active = false, closing = false;
+    void FillWindow();
 
     template <class Archive>
     void serialize(Archive& ar, const unsigned int) {

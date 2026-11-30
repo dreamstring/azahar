@@ -20,6 +20,7 @@
 
 namespace FileSys {
 class ArticCache {
+    friend class ArticRomFSReader;
 public:
     ArticCache() = default;
 
@@ -29,6 +30,8 @@ public:
                                 u8* buffer);
 
     bool CacheReady(std::size_t file_offset, std::size_t length);
+
+    bool HasPayload(std::size_t offset, std::size_t length);
 
     void Clear();
 

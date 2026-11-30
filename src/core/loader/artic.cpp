@@ -796,12 +796,12 @@ ResultStatus Apploader_Artic::ReadExtdataId(u64& out_extdata_id) {
 }
 
 ResultStatus Apploader_Artic::ReadRomFS(std::shared_ptr<FileSys::RomFSReader>& romfs_file) {
-    main_romfs_reader = romfs_file = std::make_shared<FileSys::ArticRomFSReader>(client, false);
+    main_romfs_reader = romfs_file = std::make_shared<FileSys::ArticRomFSReader>(client, false, cached_title_id.value_or(0));
     return static_cast<FileSys::ArticRomFSReader*>(romfs_file.get())->OpenStatus();
 }
 
 ResultStatus Apploader_Artic::ReadUpdateRomFS(std::shared_ptr<FileSys::RomFSReader>& romfs_file) {
-    update_romfs_reader = romfs_file = std::make_shared<FileSys::ArticRomFSReader>(client, true);
+    update_romfs_reader = romfs_file = std::make_shared<FileSys::ArticRomFSReader>(client, true, cached_title_id.value_or(0));
     return static_cast<FileSys::ArticRomFSReader*>(romfs_file.get())->OpenStatus();
 }
 

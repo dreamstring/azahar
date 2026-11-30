@@ -14,6 +14,7 @@
 #include "common/file_util.h"
 #include "common/settings.h"
 #include "core/core_timing.h"
+#include "core/file_sys/artic_probe.h"
 #include "core/perf_stats.h"
 #include "video_core/gpu.h"
 
@@ -109,6 +110,7 @@ void PerfStats::EndSystemFrame() {
 }
 
 void PerfStats::EndGameFrame() {
+    ArticProbe::Record("frame", -1, 0, 0);
     std::scoped_lock lock{object_mutex};
 
     game_frames += 1;
