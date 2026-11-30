@@ -35,7 +35,7 @@ flowchart LR
 ### 优化版 · 自适应预读 / Fork · Adaptive read-ahead
 
 ```mermaid
-flowchart TD
+flowchart LR
     A(["游戏读文件<br/>Game read"]) --> B{"数据已备好？<br/>Ready in cache?"}
     B -->|命中 · Hit| E(["返回游戏<br/>Return data"])
     B -->|未命中 · Miss| C{"同段正在预读？<br/>Matching read in flight?"}
