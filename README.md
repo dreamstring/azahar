@@ -14,11 +14,52 @@ This fork maintains two features on a single branch.
 
 ## Artic 读取流程 / Artic read paths
 
-| 读取阶段 / Stage | 原版 / Stock Azahar | 优化版 / Artic fork |
-| :--- | :--- | :--- |
-| **游戏发起读取**<br/>Game requests data | 查基础缓存<br/>Check the base cache | 查基础缓存、预读窗口和回访缓存<br/>Check base, read-ahead, and revisit caches |
-| **数据还没到**<br/>Data is not ready | 向 3DS 按需读取<br/>Fetch from the 3DS | 同段已在传输时限时复用，缺失部分按需读取<br/>Briefly wait for a matching in-flight read, then fetch missing bytes |
-| **为后续读取准备**<br/>Prepare for later reads | 按规则保留已读数据<br/>Cache eligible demand reads | **识别连续偏移并在后台预读**，保留已用数据供回访<br/>**Prefetch sequential data in the background** and retain consumed bytes for revisits |
+### 原版 · 按需读取 / Stock · On-demand reads
+
+```mermaid
+flowchart LR
+    A(["游戏读文件<br/>Game read"]) --> B{"基础缓存命中？<br/>Base cache hit?"}
+    B -->|未命中 · Miss| C["向 3DS 读取<br/>Fetch from 3DS"]
+    C --> D["保留可缓存数据<br/>Cache eligible data"]
+    D --> E(["返回游戏<br/>Return data"])
+    B -->|命中 · Hit| E
+
+    classDef terminal fill:#18344d,stroke:#5799cc,color:#ffffff,stroke-width:1px
+    classDef decision fill:#303149,stroke:#a09dd4,color:#ffffff,stroke-width:1px
+    classDef request fill:#413221,stroke:#d7a85d,color:#ffffff,stroke-width:1px
+    class A,E terminal
+    class B decision
+    class C,D request
+```
+
+### 优化版 · 自适应预读 / Fork · Adaptive read-ahead
+
+```mermaid
+flowchart TD
+    A(["游戏读文件<br/>Game read"]) --> B{"数据已备好？<br/>Ready in cache?"}
+    B -->|命中 · Hit| E(["返回游戏<br/>Return data"])
+    B -->|未命中 · Miss| C{"同段正在预读？<br/>Matching read in flight?"}
+    C -->|是 · Yes| J["限时复用<br/>Bounded join"]
+    C -->|否 · No| D["按需读取缺失数据<br/>Fetch missing bytes"]
+    J -->|到达 · Ready| E
+    J -->|超时 · Timeout| D
+    D --> E
+    E -.-> F["连续偏移与窗口反馈<br/>Sequential offsets and feedback"]
+    F -.-> G["后台预读下一段<br/>Prefetch upcoming bytes"]
+    G -.->|供后续读取 · Later reads| B
+
+    classDef terminal fill:#18344d,stroke:#5799cc,color:#ffffff,stroke-width:1px
+    classDef decision fill:#303149,stroke:#a09dd4,color:#ffffff,stroke-width:1px
+    classDef request fill:#413221,stroke:#d7a85d,color:#ffffff,stroke-width:1px
+    classDef background fill:#17463e,stroke:#4ec9ad,color:#ffffff,stroke-width:1px
+    class A,E terminal
+    class B,C decision
+    class J,D request
+    class F,G background
+```
+
+优化版按偏移识别连续读取，并保留已用数据供回访。虚线表示后台预读如何为后续请求准备数据。<br>
+The fork detects sequential offsets and retains consumed data for revisits. Dashed arrows show how background read-ahead supplies later requests.
 
 ### 累计读等待对比 / Cumulative read wait
 
