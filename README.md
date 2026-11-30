@@ -17,6 +17,9 @@ This fork maintains two features on a single branch.
 以下截图均来自《女神异闻录 Q2》的 Theater 选片界面。<br>
 All screenshots show the Theater selection screen in Persona Q2.
 
+默认双屏和单屏保留原生画面范围，应用 LCD 扫描线和轻度锐化。反射边框用于带壳布局。<br>
+Default dual screen and single screen retain the native game area with LCD scanlines and mild sharpening. Reflective borders are used by the shell layouts.
+
 1. **Alt+1 · 默认双屏 / Default dual screen**
 
    ![默认双屏 / Default dual screen](dist/windows/reshade/screenshots/pq2-theater-alt1.jpg)
