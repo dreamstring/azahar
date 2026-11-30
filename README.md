@@ -14,45 +14,51 @@ This fork maintains two features on a single branch.
 
 ## Artic 读取流程 / Artic read paths
 
-原版走按需读取，先查基础缓存，未命中才请求 3DS。<br>
-Stock Azahar serves demand reads from its existing cache or fetches missing bytes from the 3DS.
-
 ```mermaid
 flowchart LR
-    A["游戏读文件 / Game read"] --> B{"基础缓存命中？ / Base cache hit?"}
-    B -->|Yes| E["返回游戏 / Return to game"]
-    B -->|No| C["向 3DS 请求所需数据 / Request bytes from 3DS"]
-    C --> D["按缓存规则保存 / Cache eligible data"] --> E
+    subgraph stock["原版 / Stock"]
+        direction TB
+        S1["游戏请求 / Game read"] --> S2{"基础缓存命中？<br/>Base cache hit?"}
+        S2 -->|未命中 / Miss| S3["向 3DS 读取 / Fetch from 3DS"]
+        S2 -->|命中 / Hit| S4["返回游戏 / Return data"]
+        S3 --> S4
+    end
+    subgraph fork["优化版 / Fork"]
+        direction TB
+        F1["游戏请求 / Game read"] --> F2["检查缓存与在途预读<br/>Check cache and in-flight reads"]
+        F2 --> F3["返回可用数据，按需补缺<br/>Return ready bytes, fetch misses"]
+        F3 -.-> F4["连续读取时后台预读<br/>Prefetch confirmed sequential reads"]
+    end
+    classDef readAhead fill:#17463e,stroke:#4ec9ad,color:#ffffff
+    class F4 readAhead
 ```
 
-优化版按**文件偏移**识别连续流，后台维护可伸缩的预读窗口，并保留已使用的数据以供回访。<br>
-The fork detects sequential reads by file offset, fills an adaptive read-ahead window, and retains consumed data for revisit hits.
+优化版按偏移识别连续读取，限时复用同段在途请求，并保留已用数据供回访。<br>
+The fork detects sequential offsets, can briefly wait for a matching in-flight request, and retains consumed data for later reads.
 
-```mermaid
-flowchart LR
-    A["游戏读文件 / Game read"] --> B{"数据已备好？ / Ready in cache?"}
-    B -->|Yes| E["返回游戏 / Return to game"]
-    B -->|No| C{"同段预读可复用？ / Matching prefetch?"}
-    C -->|Yes| J["限时等候该请求 / Bounded join"]
-    J -->|Ready| E
-    J -->|Timeout| D["按需读取缺失数据 / Fetch missing data"]
-    C -->|No| D
-    D --> E
-    E --> F{"连续偏移与窗口反馈 / Sequential offsets and feedback"}
-    F -->|Confirmed| G["后台预读 / Background read-ahead"]
-    G --> B
-```
+### 累计读等待对比 / Cumulative read wait
 
-### 实测收益 / Measured benefits
+| 场景 / Scenario | 对照 / Baseline | 优化版 / Fork | 少等 / Saved |
+| :--- | ---: | ---: | ---: |
+| **PQ2 · 整局 2,729 笔**<br/>Full session | 193.42 s（估算 / est.） | **167.21 s** | **26.21 s · 14%** |
+| **PQ2 · 片头同一续播区间**<br/>Matched intro segment | 84.39 s（直放 / direct） | **10.22 s**（暂停后 / after pause） | **74.17 s · 88%** |
+| **大逆转裁判 2 · 庭审 38 次推进**<br/>The Great Ace Attorney 2 · 38 advances | 19.47–20.06 s（原版 / stock） | **3.98 s** | **15.49–16.08 s · ≈80%** |
 
-| 场景 / Scenario | 读取结果 / Read result |
-| --- | --- |
-| PQ2 · 玩家实玩整局 / PQ2 · full play session | 新版实测累计读等待 **167.21 秒**，按历史原版匹配样本估算关闭新版缓存后为 **193.42 秒**，约少等 **26.21 秒**。 / **167.21 s** measured with the fork versus an estimated **193.42 s** without the new cache, a **26.21 s** difference. |
-| PQ2 · 片头暂停约 30 秒 / PQ2 · intro with a 30 s pause | 预读的 **6.46 MiB** 全部用上。对齐续播区间，累计视频读取等待从直放的 **84.39 秒**降至 **10.22 秒**。 / All **6.46 MiB** filled during the pause were used. Read wait for the matched playback interval fell from **84.39 s** to **10.22 s**. |
-| 大逆转裁判 2 · 庭审对白 38 次推进 / The Great Ace Attorney 2 · 38 dialogue advances | 新版 **190 次**及时命中，累计读等待 **3.98 秒**，原版两轮为 **19.47–20.06 秒**。 / The fork had **190** ready hits and **3.98 s** of read wait versus **19.47–20.06 s** across two stock runs. |
+PQ2 片头对比的是**同一个优化版**直放和暂停约 30 秒后续播的同一段，暂停读入的 **6.46 MiB** 全部用上。大逆 2 本轮有 **190 次**及时命中。<br>
+The intro compares direct playback and playback after a roughly 30-second pause on the **same fork build**. All **6.46 MiB** prefetched during the pause were used. The Ace Attorney run recorded **190** ready hits.
 
-累计读等待是读取调用的耗时之和。PQ2 整局估算只替换了 **477 笔**能匹配历史原版的缓存命中或复用，其余沿用实测值。<br>
-Read wait is cumulative I/O time. The full-session estimate substitutes historical stock timings for **477** matched cache-served reads and keeps the measured timings for the rest.
+### PQ2 整局命中明细 / PQ2 full-session hit breakdown
+
+| 读取类型 / Read type | 匹配笔数 / Reads | 开启实测 / On, measured | 关闭估算 / Off, est. | 少等 / Saved |
+| :--- | ---: | ---: | ---: | ---: |
+| 提前命中 / Ready prefetch | 19 | ≈0 s | 1.65 s | 1.65 s |
+| 在途复用 / In-flight reuse | 146 | 9.61 s | 12.06 s | 2.45 s |
+| 回访命中 / Revisit hit | 218 | ≈0 s | 17.28 s | **17.28 s** |
+| 启动预热 / Startup warm hit | 94 | ≈0 s | 4.84 s | 4.84 s |
+| **合计 / Total** | **477** | **9.61 s** | **35.82 s** | **26.21 s · 73%** |
+
+整局关闭估算只替换这 **477 笔**能匹配历史原版的读取，其余沿用实测值。累计读等待是读取调用耗时之和。<br>
+The full-session estimate substitutes stock timings for these **477** matched reads and keeps the measured timings for all others. Read wait is summed across I/O calls.
 
 桌面版在 **模拟 → 设置 → 图形 → 高级 → API 设置**提供默认开启的 **记录 Artic 读取详情**。更改后从下次启动 Artic 游戏起生效，CSV 在日志目录。<br>
 The desktop checkbox **Record detailed Artic reads** is on by default under **Emulation → Configure → Graphics → Advanced → API Settings**. Changes apply on the next Artic launch. CSVs appear in the log directory.
