@@ -20,14 +20,45 @@ static QString ConfigDir() {
 static QString SettingsPath() { return QDir(ConfigDir()).filePath(QStringLiteral("artic-graphics.ini")); }
 bool Enabled() { return QSettings(SettingsPath(), QSettings::IniFormat).value("Vulkan/ReShade",false).toBool(); }
 void SetEnabled(bool value) { QSettings(SettingsPath(), QSettings::IniFormat).setValue("Vulkan/ReShade",value); }
-static std::atomic<unsigned> layout{0};
+enum Preset : unsigned { Unselected, Side, Large, Plain, Stack, Default, Single, PresetCount };
+static std::atomic<unsigned> layout{Unselected};
+static QByteArray paths[PresetCount];
+
 void LayoutChanged() {
-    auto mode=Settings::values.layout_option.GetValue();
-    layout.store(mode==Settings::LayoutOption::SideScreen ? 1 :
-                 mode==Settings::LayoutOption::LargeScreen ? 2 :
-                 mode==Settings::LayoutOption::CenteredStack ? 4 : 3);
+    switch (Settings::values.layout_option.GetValue()) {
+    case Settings::LayoutOption::SideScreen:
+        layout.store(Side);
+        break;
+    case Settings::LayoutOption::LargeScreen:
+        layout.store(Large);
+        break;
+    case Settings::LayoutOption::CenteredStack:
+        layout.store(Stack);
+        break;
+    case Settings::LayoutOption::Default:
+        layout.store(Default);
+        break;
+    case Settings::LayoutOption::SingleScreen:
+        layout.store(Single);
+        break;
+    default:
+        layout.store(Plain);
+        break;
+    }
 }
-static QByteArray paths[5];
+
+static bool EnsurePreset(Preset id, const QDir& dir, const QString& file_name,
+                         const QByteArray& contents) {
+    const QString path = dir.filePath(file_name);
+    paths[id] = path.toUtf8();
+    if (QFileInfo::exists(path)) {
+        return true;
+    }
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() &&
+           file.commit();
+}
+
 static void Present(reshade::api::effect_runtime* runtime) {
     static constexpr uint8_t key[16]={0x19,0xb8,0x23,0xaf,0x72,0x42,0x48,0x30,0x81,0x92,0x35,0xb2,0x76,0xc8,0xcd,0x11};
     const unsigned next=layout.load();
@@ -44,8 +75,9 @@ static void Present(reshade::api::effect_runtime* runtime) {
     const QDir base(QCoreApplication::applicationDirPath());
     const auto existing=QFileInfo(base,QString::fromUtf8(current)).canonicalFilePath();
     const auto target=QFileInfo(QString::fromUtf8(paths[next])).canonicalFilePath();
+    if (target.isEmpty()) return;
     runtime->set_private_data(key,next);
-    if (!target.isEmpty() && existing.compare(target,Qt::CaseInsensitive)==0) return;
+    if (existing.compare(target,Qt::CaseInsensitive)==0) return;
     runtime->set_current_preset_path(paths[next].constData());
     LOG_INFO(Frontend,"Artic ReShade selected preset {}",paths[next].constData());
 }
@@ -61,14 +93,26 @@ bool Prepare() {
     QSaveFile manifest(QDir(dir).filePath(QStringLiteral("layer.json")));
     auto json=QJsonDocument(QJsonObject{{QStringLiteral("file_format_version"),QStringLiteral("1.0.0")},{QStringLiteral("layer"),layer}}).toJson();
     if(!manifest.open(QIODevice::WriteOnly) || manifest.write(json)!=json.size() || !manifest.commit()) return false;
-    paths[1]=base.filePath(QStringLiteral("reshade-shaders/Side by Side - Black 3DS.ini")).toUtf8();
-    paths[2]=base.filePath(QString::fromUtf8(u8"reshade-shaders/Frame [3DS][黑色][大屏反射边框]柔化像素.ini")).toUtf8();
-    paths[4]=base.filePath(QStringLiteral("reshade-shaders/Centered Stack.ini")).toUtf8();
-    paths[3]=QDir(dir).filePath(QStringLiteral("Plain.ini")).toUtf8();
-    if(!QFileInfo::exists(QString::fromUtf8(paths[1])) || !QFileInfo::exists(QString::fromUtf8(paths[2]))) return false;
-    QFile plain(QString::fromUtf8(paths[3]));
-    if(!plain.exists() && (!plain.open(QIODevice::WriteOnly) || plain.write("Techniques=\n")<0)) return false;
+    paths[Side] = base.filePath(QStringLiteral("reshade-shaders/Side by Side - Black 3DS.ini")).toUtf8();
+    paths[Large] = base.filePath(QString::fromUtf8(u8"reshade-shaders/Frame [3DS][黑色][大屏反射边框]柔化像素.ini")).toUtf8();
+    paths[Stack] = base.filePath(QStringLiteral("reshade-shaders/Centered Stack.ini")).toUtf8();
+    const QDir preset_dir(dir);
+    // Apply color and detail directly to the native layout. Frame shaders assume
+    // a particular two-screen geometry and can sample the wrong screen here.
+    if (!EnsurePreset(Plain, preset_dir, QStringLiteral("Plain.ini"), "Techniques=\n") ||
+        !EnsurePreset(Default, preset_dir, QStringLiteral("Default.ini"),
+                      "Techniques=Vibrance@Vibrance.fx\n"
+                      "[Vibrance.fx]\nVibrance=0.12\n") ||
+        !EnsurePreset(Single, preset_dir, QStringLiteral("Single Screen.ini"),
+                      "Techniques=Vibrance@Vibrance.fx,LumaSharpen@LumaSharpen.fx\n"
+                      "[Vibrance.fx]\nVibrance=0.12\n"
+                      "[LumaSharpen.fx]\nsharp_strength=0.35\n")) {
+        return false;
+    }
     LayoutChanged();
+    if (!QFileInfo::exists(QString::fromUtf8(paths[layout.load()]))) {
+        return false;
+    }
     // Pick the initial preset before Vulkan creates its first swapchain.
     // Keep ReShade's UTF-8 preset paths and unrelated INI keys byte-for-byte.
     QFile config(base.filePath(QStringLiteral("ReShade.ini")));
