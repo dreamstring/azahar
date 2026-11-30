@@ -7,18 +7,27 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QResource>
 #include <QSettings>
 #include "common/file_util.h"
 #include "common/settings.h"
+#include "core/frontend/framebuffer_layout.h"
 #include "common/logging/log.h"
 #include "reshade_sdk/reshade_events.hpp"
+
+static void InitArticReShadeAssets() { Q_INIT_RESOURCE(artic_reshade_assets); }
 
 namespace ArticReShade {
 static QString ConfigDir() {
     return QString::fromStdString(FileUtil::GetUserPath(FileUtil::UserPath::ConfigDir));
 }
 static QString SettingsPath() { return QDir(ConfigDir()).filePath(QStringLiteral("artic-graphics.ini")); }
-bool Enabled() { return QSettings(SettingsPath(), QSettings::IniFormat).value("Vulkan/ReShade",false).toBool(); }
+bool Enabled() {
+    const QDir app_dir(QCoreApplication::applicationDirPath());
+    const bool bundled = app_dir.exists(QStringLiteral("ReShade64.dll")) &&
+                         app_dir.exists(QStringLiteral("ReShade.ini"));
+    return QSettings(SettingsPath(), QSettings::IniFormat).value("Vulkan/ReShade", bundled).toBool();
+}
 void SetEnabled(bool value) { QSettings(SettingsPath(), QSettings::IniFormat).setValue("Vulkan/ReShade",value); }
 enum Preset : unsigned { Unselected, Side, Large, Plain, Stack, Default, Single, PresetCount };
 static std::atomic<unsigned> layout{Unselected};
@@ -81,6 +90,65 @@ static void Present(reshade::api::effect_runtime* runtime) {
     runtime->set_current_preset_path(paths[next].constData());
     LOG_INFO(Frontend,"Artic ReShade selected preset {}",paths[next].constData());
 }
+static void ConfigureLCD(reshade::api::effect_runtime* runtime, reshade::api::command_list*,
+                         reshade::api::resource_view, reshade::api::resource_view) {
+    const auto active = layout.load();
+    if (active != Default && active != Single) {
+        return;
+    }
+    const auto stereo = Settings::values.render_3d.GetValue();
+    const auto buffer = runtime->get_current_back_buffer();
+    const auto desc = runtime->get_device()->get_resource_desc(buffer);
+    const auto width = desc.texture.width;
+    const auto height = desc.texture.height;
+    if (!width || !height) {
+        return;
+    }
+
+    const bool swapped = Settings::values.swap_screen.GetValue();
+    const bool upright = Settings::values.upright_screen.GetValue();
+    const auto frame = active == Default ? Layout::DefaultFrameLayout(width, height, swapped, upright)
+                                         : Layout::SingleFrameLayout(width, height, swapped, upright);
+    auto set_rect = [&](const char* name, bool enabled, const Common::Rectangle<u32>& rect) {
+        const auto variable = runtime->find_uniform_variable("AzaharLCD.fx", name);
+        if (!variable.handle) {
+            return;
+        }
+        const float w = static_cast<float>(width);
+        const float h = static_cast<float>(height);
+        if (enabled && stereo == Settings::StereoRenderOption::Off) {
+            runtime->set_uniform_value_float(variable, rect.left / w, rect.top / h,
+                                             rect.right / w, rect.bottom / h);
+        } else {
+            runtime->set_uniform_value_float(variable, 0, 0, 0, 0);
+        }
+    };
+    set_rect("TopLCD", frame.top_screen_enabled, frame.top_screen);
+    set_rect("BottomLCD", frame.bottom_screen_enabled, frame.bottom_screen);
+}
+
+static bool InstallLCDShader(const QDir& base) {
+    InitArticReShadeAssets();
+    const QDir shaders(base.filePath(QStringLiteral("reshade-shaders/Shaders")));
+    if (!QDir().mkpath(shaders.path())) {
+        return false;
+    }
+    QFile source(QStringLiteral(":/artic-reshade/AzaharLCD.fx"));
+    if (!source.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray contents = source.readAll();
+    const QString path = shaders.filePath(QStringLiteral("AzaharLCD.fx"));
+    QFile existing(path);
+    if (existing.open(QIODevice::ReadOnly) && existing.readAll() == contents) {
+        return true;
+    }
+    existing.close();
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() &&
+           file.commit();
+}
+
 bool Prepare() {
     const QDir base(QCoreApplication::applicationDirPath());
     const QString lib=base.filePath(QStringLiteral("ReShade64.dll"));
@@ -97,16 +165,12 @@ bool Prepare() {
     paths[Large] = base.filePath(QString::fromUtf8(u8"reshade-shaders/Frame [3DS][黑色][大屏反射边框]柔化像素.ini")).toUtf8();
     paths[Stack] = base.filePath(QStringLiteral("reshade-shaders/Centered Stack.ini")).toUtf8();
     const QDir preset_dir(dir);
-    // Apply color and detail directly to the native layout. Frame shaders assume
-    // a particular two-screen geometry and can sample the wrong screen here.
-    if (!EnsurePreset(Plain, preset_dir, QStringLiteral("Plain.ini"), "Techniques=\n") ||
-        !EnsurePreset(Default, preset_dir, QStringLiteral("Default.ini"),
-                      "Techniques=Vibrance@Vibrance.fx\n"
-                      "[Vibrance.fx]\nVibrance=0.12\n") ||
-        !EnsurePreset(Single, preset_dir, QStringLiteral("Single Screen.ini"),
-                      "Techniques=Vibrance@Vibrance.fx,LumaSharpen@LumaSharpen.fx\n"
-                      "[Vibrance.fx]\nVibrance=0.12\n"
-                      "[LumaSharpen.fx]\nsharp_strength=0.35\n")) {
+    constexpr auto lcd_preset = "Techniques=AzaharLCD@AzaharLCD.fx,Vibrance@Vibrance.fx\n"
+                                "[Vibrance.fx]\nVibrance=0.12\n";
+    if (!InstallLCDShader(base) ||
+        !EnsurePreset(Plain, preset_dir, QStringLiteral("Plain.ini"), "Techniques=\n") ||
+        !EnsurePreset(Default, preset_dir, QStringLiteral("Default LCD.ini"), lcd_preset) ||
+        !EnsurePreset(Single, preset_dir, QStringLiteral("Single LCD.ini"), lcd_preset)) {
         return false;
     }
     LayoutChanged();
@@ -146,6 +210,7 @@ void Attach() {
     HMODULE pinned{};
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN,L"ReShade64.dll",&pinned);
     event(reshade::addon_event::reshade_present,reinterpret_cast<void*>(&Present));
+    event(reshade::addon_event::reshade_begin_effects, reinterpret_cast<void*>(&ConfigureLCD));
     registered=true;
 }
 }

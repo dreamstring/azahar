@@ -104,6 +104,17 @@ if (ENABLE_QT AND MSVC)
     qt_bundle_target_in_place(citra_meta)
 endif()
 
+if (ENABLE_QT AND WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8
+    AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
+    add_custom_command(TARGET citra_meta POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            -DRESHADE_SOURCE_DIR=${PROJECT_SOURCE_DIR}/dist/windows/reshade
+            -DRESHADE_OUTPUT_DIR=$<TARGET_FILE_DIR:citra_meta>
+            -P ${PROJECT_SOURCE_DIR}/dist/windows/reshade/BundleReShade.cmake
+        VERBATIM
+    )
+endif()
+
 if(UNIX AND NOT APPLE)
     install(TARGETS citra_meta RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/bin")
 endif()

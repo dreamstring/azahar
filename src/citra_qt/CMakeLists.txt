@@ -9,6 +9,7 @@ endif()
 
 add_library(citra_qt STATIC EXCLUDE_FROM_ALL
     $<$<PLATFORM_ID:Windows>:artic_reshade.cpp>
+    $<$<PLATFORM_ID:Windows>:artic_reshade_assets.qrc>
     aboutdialog.cpp
     aboutdialog.h
     aboutdialog.ui

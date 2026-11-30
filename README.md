@@ -1,5 +1,30 @@
 ![Azahar Emulator](https://azahar-emu.org/resources/images/logo/azahar-name-and-logo.svg)
 
+# Azahar Artic + ReShade Fork
+
+这个 fork 在 Azahar 上维护两项功能，统一放在 `maintenance/artic-reshade` 分支。
+
+- **内置 ReShade（Windows x64、Vulkan）**。Windows 构建会把 ReShade 运行库、预设、shader 和外壳贴图放到 `azahar.exe` 同目录。新配置默认启用。可在 **模拟 → 设置 → 图形 → 高级 → API 设置**切换，重启游戏后生效。
+- **Artic Base 读取缓存**。Windows 客户端在运行中保留已读数据，并按连续读取行为预读。通过 Artic Base 启动游戏即可使用，3DS 继续运行原有 Artic Base。预读收益随游戏读取模式和连接状况变化。
+
+### 游戏内画面
+
+同一份《女神异闻录 Q2》存档的 Theater 选片界面。并排、上下和大屏使用原有外壳贴图。默认和单屏使用反射边框与 LCD 效果，保留原布局的屏幕位置。
+
+![PQ2 Theater 并排布局，主屏为电影院，副屏为地图](dist/windows/reshade/screenshots/pq2-theater-alt5.jpg)
+
+| 快捷键 | 布局与截图 |
+| --- | --- |
+| Alt+1 | [默认双屏](dist/windows/reshade/screenshots/pq2-theater-alt1.jpg) |
+| Alt+2 | [上下双屏 · 2DS 外壳](dist/windows/reshade/screenshots/pq2-theater-alt2.jpg) |
+| Alt+3 | [单屏](dist/windows/reshade/screenshots/pq2-theater-alt3.jpg) |
+| Alt+4 | [大屏 · 3DS 外壳](dist/windows/reshade/screenshots/pq2-theater-alt4.jpg) |
+| Alt+5 | [并排双屏 · 黑色 3DS 外壳](dist/windows/reshade/screenshots/pq2-theater-alt5.jpg) |
+
+Windows 构建包含基于 [ReShade 6.8.0 源码](https://github.com/crosire/reshade/tree/18deaa52de0c425a78b329e9cb3c497281cd00ec) 的预编译运行库。对应的[修改补丁](dist/windows/reshade/ReShade-6.8.0.patch)和[许可证](dist/windows/reshade/ReShade-LICENSE.md)随仓库提供。
+
+## Azahar 上游说明
+
 ![Current Release](https://img.shields.io/github/v/release/azahar-emu/azahar?label=Current%20Release)
 ![Current Prerelease](https://img.shields.io/github/v/release/azahar-emu/azahar?include_prereleases&label=Current%20Prerelease)
 
