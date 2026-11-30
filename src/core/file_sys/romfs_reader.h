@@ -3,6 +3,7 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #pragma once
+#include <atomic>
 #include <condition_variable>
 #include <list>
 #include <thread>
@@ -140,6 +141,7 @@ private:
     ArticCache cache;
     std::mutex stream_mutex;
     std::condition_variable stream_cv;
+    std::atomic_size_t pending_reads{0};
     std::thread worker;
     static constexpr size_t window_size = 8 * 1024 * 1024;
     std::vector<u8> window;

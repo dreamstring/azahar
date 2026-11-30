@@ -239,32 +239,41 @@ ArticRomFSReader::~ArticRomFSReader() {
 // One bounded request at a time. Only publish a complete reply from the current stream.
 void ArticRomFSReader::FillWindow() {
     const size_t capacity = window.size();
-    std::vector<u8> block(256 * 1024);
+    std::vector<u8> block(ArticReadPlan::max_chunk);
     std::unique_lock lock(stream_mutex);
     while (true) {
         stream_cv.wait(lock, [&] {
-            return closing || (active && end < target_end && end - begin < capacity);
+            return closing || (pending_reads.load() == 0 && active && end < target_end &&
+                               end - begin < capacity);
         });
         if (closing)
             return;
         const auto offset = end;
         const auto epoch = generation;
-        const size_t chunk = target_end - begin >= 2 * 1024 * 1024 ? block.size() : 64 * 1024;
-        const auto count = std::min({chunk, target_end - end, capacity - (end - begin),
-                                     capacity - end % capacity});
+        const auto chunk = std::min(plan.ChunkSize(), client->GetServerRequestMaxSize() - size_t{0x100});
+        const auto count = std::min({chunk, target_end - end, capacity - (end - begin)});
         lock.unlock();
+        const auto started = ArticProbe::Clock::now();
         auto reply = cache.ReadFromArtic(romfs_handle, block.data(), count, offset);
         lock.lock();
         if (ArticProbe::enabled && !reply.Failed())
-            ArticProbe::Record("prefetch", romfs_handle, offset, reply.Unwrap());
-        if (generation != epoch)
+            ArticProbe::Record("prefetch", romfs_handle, offset, reply.Unwrap(),
+                               ArticProbe::Elapsed(started));
+        if (generation != epoch) {
+            if (!reply.Failed())
+                ArticProbe::Record("prefetch_discarded", romfs_handle, offset, reply.Unwrap());
+            stream_cv.notify_all();
             continue;
+        }
         if (reply.Failed() || reply.Unwrap() != count) {
             active = false;
             stream_cv.notify_all();
             continue;
         }
-        std::copy_n(block.data(), count, window.data() + offset % capacity);
+        const size_t position = offset % capacity;
+        const size_t head = std::min(count, capacity - position);
+        std::copy_n(block.data(), head, window.data() + position);
+        std::copy_n(block.data() + head, count - head, window.data());
         end += count;
         stream_cv.notify_all();
         if (end - begin == capacity)
@@ -295,7 +304,10 @@ std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u
     if (offset >= data_size || !length)
         return 0;
     length = std::min(length, data_size - offset);
+    ++pending_reads;
     std::unique_lock lock(stream_mutex);
+    --pending_reads;
+    stream_cv.notify_all();
     if (closing)
         return 0;
     if (const auto* bytes = FindWarmRange(offset, length)) {
@@ -306,38 +318,77 @@ std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u
     const ReadRange range{offset, length};
     auto retained = retained_reads.find(range);
     const bool revisit = retained != retained_reads.end();
-    // Demand reads never wait on speculative work. At most the worker's
-    // already issued request can compete with a demand miss.
-    const bool missed_prefetch = !revisit && active && offset == begin && offset + length > end;
+    const auto demand_end = offset + length;
+    const auto ready = [&] {
+        return active && offset >= begin && offset <= end && demand_end <= end;
+    };
+    bool joined = false;
+    bool timed_out = false;
+    if (!revisit && !ready() && active && offset == begin && demand_end <= target_end &&
+        length <= window.size()) {
+        const size_t epoch = generation;
+        // Share the worker's sequential read when it covers this demand. A
+        // seek bypasses the worker, and a stalled link cannot hold the caller
+        // indefinitely. The budget accounts for the transfer size.
+        const auto budget = std::chrono::milliseconds(std::clamp<size_t>(length / 256, 45, 900));
+        timed_out = !stream_cv.wait_for(lock, budget, [&] {
+            return closing || !active || generation != epoch || ready();
+        });
+        if (closing)
+            return 0;
+        joined = generation == epoch && ready();
+        // Another foreground read may have updated the retention map.
+        retained = retained_reads.find(range);
+        if (timed_out)
+            ArticProbe::Record("prefetch_timeout", romfs_handle, offset, length);
+    }
+    const bool usable_revisit = retained != retained_reads.end();
+    const bool hit = !usable_revisit && ready();
+    const bool missed_prefetch = !usable_revisit && active && offset == begin && demand_end > end;
+    if (missed_prefetch)
+        ArticProbe::Record("prefetch_late", romfs_handle, offset, demand_end - end);
     const auto capacity = window.size();
-    const bool hit = !revisit && active && offset >= begin && offset <= end && length <= end - offset;
+    const size_t partial = missed_prefetch ? end - begin : 0;
+    const auto copy_from_window = [&](size_t count) {
+        const auto head = std::min(count, capacity - offset % capacity);
+        std::copy_n(window.data() + offset % capacity, head, buffer);
+        std::copy_n(window.data(), count - head, buffer + head);
+    };
     size_t received = length;
-    if (revisit) {
+    if (usable_revisit) {
         retained_order.splice(retained_order.begin(), retained_order, retained->second.position);
         std::copy_n(retained->second.data.data(), length, buffer);
     } else if (hit) {
-        const auto head = std::min(length, capacity - offset % capacity);
-        std::copy_n(window.data() + offset % capacity, head, buffer);
-        std::copy_n(window.data(), length - head, buffer + head);
+        copy_from_window(length);
         // Only promote bytes the game requested. Cap individual entries so a large
         // streamed read cannot evict the entire revisit cache in one operation.
         if (length <= 512 * 1024)
             RetainRead(range, buffer);
     } else {
+        if (partial) {
+            copy_from_window(partial);
+            ArticProbe::Record("prefetch_partial", romfs_handle, offset, partial);
+        } else if (active && end > begin) {
+            ArticProbe::Record("prefetch_discarded", romfs_handle, begin, end - begin);
+        }
         ++generation;
         active = false;
         stream_cv.notify_all();
-        auto res = cache.Read(romfs_handle, offset, length, buffer);
+        auto res = partial ? cache.ReadFromArtic(romfs_handle, buffer + partial, length - partial,
+                                                 offset + partial)
+                           : cache.Read(romfs_handle, offset, length, buffer);
         if (res.Failed()) {
             plan.ResetStream();
             ArticProbe::Record("error", romfs_handle, offset, 0);
             return 0;
         }
-        received = res.Unwrap();
+        received = partial + res.Unwrap();
+        if (partial && received == length && length <= 512 * 1024)
+            RetainRead(range, buffer);
     }
     ArticReadPlan::Range next{};
     if (ArticProbe::prefetch && received == length)
-        next = plan.Next({offset, received}, data_size, hit, missed_prefetch);
+        next = plan.Next({offset, received}, data_size, hit && !joined, missed_prefetch, hit && joined, timed_out);
     else
         plan.ResetStream();
     // A learned jump often repeats a read already held by the ordinary cache.
@@ -345,10 +396,17 @@ std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u
                         (next.first != offset + received && cache.HasPayload(next.first, next.second))))
         next = {};
     if (!next.second) {
+        const size_t remaining = hit ? offset + received : begin;
+        if (active && end > remaining)
+            ArticProbe::Record("prefetch_discarded", romfs_handle, remaining, end - remaining);
         ++generation;
         active = false;
     } else {
-        if (!hit || next.first != offset + received || next.first > end) {
+        if ((!hit && !usable_revisit) || !active || next.first < begin || next.first > end ||
+            next.first != offset + received) {
+            const size_t remaining = hit ? offset + received : begin;
+            if (active && end > remaining)
+                ArticProbe::Record("prefetch_discarded", romfs_handle, remaining, end - remaining);
             ++generation;
             begin = end = next.first;
         } else {
@@ -369,7 +427,7 @@ std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u
                 window.resize(std::min(data_size, window_size));
             } catch (const std::bad_alloc&) {
                 active = false;
-                ArticProbe::Record(revisit ? "retained_hit" : hit ? "hit" : "fallback",
+                ArticProbe::Record(usable_revisit ? "retained_hit" : hit ? (joined ? "joined" : "hit") : "fallback",
                                    romfs_handle, offset, received, ArticProbe::Elapsed(start));
                 return received;
             }
@@ -380,7 +438,7 @@ std::size_t ArticRomFSReader::ReadFile(std::size_t offset, std::size_t length, u
     }
     stream_cv.notify_all();
     if (ArticProbe::enabled)
-        ArticProbe::Record(revisit ? "retained_hit" : hit ? "hit" : "fallback", romfs_handle, offset, received, ArticProbe::Elapsed(start));
+        ArticProbe::Record(usable_revisit ? "retained_hit" : hit ? (joined ? "joined" : "hit") : "fallback", romfs_handle, offset, received, ArticProbe::Elapsed(start));
     return received;
 }
 bool ArticRomFSReader::AllowsCachedReads() const {
